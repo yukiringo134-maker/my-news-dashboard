@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>マイニュース＆蓄電池ダッシュボード</title>
+  <style>
+    :root {
+      --bg: #0f172a; --card: #1e293b; --text: #f8fafc; --muted: #94a3b8;
+      --accent: #38bdf8; --good: #22c55e; --warn: #f59e0b; --bad: #ef4444;
+      --border: #334155;
+    }
+    body.light {
+      --bg: #f1f5f9; --card: #ffffff; --text: #0f172a; --muted: #64748b;
+      --accent: #0284c7; --border: #cbd5e1;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg); color: var(--text); line-height: 1.5; padding: 12px;
+      max-width: 680px; margin: 0 auto; font-size: 14px;
+    }
+    header { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 10px; flex-wrap: wrap; }
+    h1 { font-size: 16px; font-weight: 700; }
+    .updated { font-size: 11px; color: var(--muted); }
+    .controls { display: flex; gap: 6px; flex-wrap: wrap; }
+    button {
+      background: var(--card); color: var(--text); border: 1px solid var(--border);
+      padding: 5px 10px; border-radius: 8px; font-size: 12px; cursor: pointer;
+    }
+    button.active { background: var(--accent); color: #fff; border-color: var(--accent); font-weight: 600; }
+    .card {
+      background: var(--card); border: 1px solid var(--border); border-radius: 12px;
+      padding: 12px; margin-bottom: 10px;
+    }
+    .section-title { font-size: 13px; font-weight: 700; color: var(--accent); margin-bottom: 6px; display: flex; justify-content: space-between; align-items: center; }
+    .action-list { list-style: none; }
+    .action-list li { padding: 3px 0; font-size: 13px; }
+    .battery-badge {
+      display: inline-block; padding: 4px 10px; border-radius: 999px; font-weight: 700; font-size: 12px; margin-bottom: 6px;
+    }
+    .b-good { background: rgba(34,197,94,.2); color: var(--good); }
+    .b-warn { background: rgba(245,158,11,.2); color: var(--warn); }
+    .b-bad { background: rgba(239,68,68,.2); color: var(--bad); }
+    .weather-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 8px; text-align: center; }
+    .w-day { background: rgba(148,163,184,.1); padding: 6px; border-radius: 8px; font-size: 12px; }
+    .sim-box { margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--border); font-size: 12px; }
+    .sim-box input { width: 100%; margin: 4px 0; }
+    .tabs { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 6px; margin-bottom: 8px; }
+    .news-item { border-bottom: 1px solid var(--border); padding: 10px 0; }
+    .news-item:last-child { border-bottom: none; padding-bottom: 0; }
+    .news-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+    .news-title { font-weight: 700; font-size: 14px; }
+    .tags { display: flex; gap: 4px; flex-wrap: wrap; margin: 4px 0; }
+    .tag { font-size: 10px; padding: 2px 6px; border-radius: 4px; background: rgba(148,163,184,.2); color: var(--muted); }
+    .tag.stock { background: rgba(245,158,11,.25); color: var(--warn); font-weight: 700; }
+    .news-body { font-size: 13px; color: var(--text); margin-top: 4px; }
+    .news-meta { font-size: 11px; color: var(--muted); margin-top: 4px; display: flex; justify-content: space-between; }
+    body.widget .hide-widget { display: none !important; }
+    body.widget { padding: 6px; }
+    body.widget .card { padding: 8px; margin-bottom: 6px; }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>📰 マイニュース＆蓄電池</h1>
+      <div class="updated" id="updatedAt">読み込み中...</div>
+    </div>
+    <div class="controls">
+      <button id="btnMode">🎓 中学生</button>
+      <button id="btnWidget">🧩 ウィジェット</button>
+      <button id="btnTheme">☀️</button>
+    </div>
+  </header>
+
+  <div class="card">
+    <div class="section-title">⚡ 今日のアクション</div>
+    <ul class="action-list" id="actionsList"><li>データを読み込んでいます...</li></ul>
+  </div>
+
+  <div class="card">
+    <div class="section-title"><span>🔋 下松市・蓄電池アドバイス</span><span id="weatherLoc" style="font-size:11px;color:var(--muted)">明日判定</span></div>
+    <div id="batteryVerdict"></div>
+    <div id="batteryTip" style="font-size:12px;color:var(--muted)"></div>
+    <div class="weather-grid" id="weatherGrid"></div>
+    <div class="sim-box hide-widget">
+      <div>現在の蓄電池残量: <strong id="socVal">30</strong>% → <span id="socAdvice"></span></div>
+      <input type="range" id="socSlider" min="0" max="100" step="5" value="30">
+    </div>
+  </div>
+
+  <div class="tabs hide-widget" id="catTabs">
+    <button class="active" data-cat="all">すべて</button>
+    <button data-cat="日本株">日本株</button>
+    <button data-cat="AI・テック">AI・テック</button>
+    <button data-cat="地元">地元・山口</button>
+    <button data-cat="国際・他">国際・他</button>
+    <button data-cat="saved">★ 保存</button>
+  </div>
+
+  <div class="card">
+    <div class="section-title"><span>🗞️ 最新ニュース</span><span id="modeLabel" style="font-size:11px;color:var(--muted)">ビジネス要約</span></div>
+    <div id="newsList">初回データを取得中です...</div>
+  </div>
+
+  <script>
+    const MY_STOCKS = ["三菱UFJ","三井住友","東京海上","トヨタ","ソニー","三菱重工","日立","NEC","丸井","KDDI","ソフトバンク","三菱商事","伊藤忠","任天堂","積水ハウス","大和ハウス","オリックス"];
+    let state = { data: null, simple: false, cat: 'all', saved: JSON.parse(localStorage.getItem('savedNews') || '[]') };
+
+    if (new URLSearchParams(location.search).get('mode') === 'widget') {
+      document.body.classList.add('widget');
+      document.getElementById('btnWidget').classList.add('active');
+    }
+
+    document.getElementById('btnMode').onclick = (e) => {
+      state.simple = !state.simple;
+      e.target.classList.toggle('active', state.simple);
+      document.getElementById('modeLabel').textContent = state.simple ? '中学生向け要約' : 'ビジネス要約';
+      renderNews();
+    };
+    document.getElementById('btnWidget').onclick = (e) => {
+      document.body.classList.toggle('widget');
+      e.target.classList.toggle('active');
+    };
+    document.getElementById('btnTheme').onclick = () => document.body.classList.toggle('light');
+    document.querySelectorAll('#catTabs button').forEach(btn => {
+      btn.onclick = () => {
+        document.querySelectorAll('#catTabs button').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        state.cat = btn.dataset.cat;
+        renderNews();
+      };
+    });
+
+    function updateSim() {
+      const soc = Number(document.getElementById('socSlider').value);
+      document.getElementById('socVal').textContent = soc;
+      const target = state.data?.battery?.target_soc ?? 50;
+      const diff = Math.max(0, target - soc);
+      document.getElementById('socAdvice').textContent = diff > 0 ? `今夜は +${diff}%（目標${target}%）まで充電推奨` : `目標(${target}%)以上あるため夜間充電不要`;
+    }
+    document.getElementById('socSlider').oninput = updateSim;
+
+    function toggleSave(title) {
+      const idx = state.saved.indexOf(title);
+      if (idx >= 0) state.saved.splice(idx, 1); else state.saved.push(title);
+      localStorage.setItem('savedNews', JSON.stringify(state.saved));
+      renderNews();
+    }
+
+    function renderNews() {
+      const list = document.getElementById('newsList');
+      if (!state.data || !state.data.news) return;
+      const items = state.data.news.filter(n => state.cat === 'all' ? true : state.cat === 'saved' ? state.saved.includes(n.title) : n.category === state.cat);
+      if (!items.length) { list.innerHTML = '<div style="color:var(--muted);padding:8px 0;">該当するニュースはありません。</div>'; return; }
+      list.innerHTML = items.map(n => {
+        const text = state.simple ? n.simple : n.business;
+        const hits = MY_STOCKS.filter(s => (n.title + text).includes(s));
+        const isSaved = state.saved.includes(n.title);
+        return `
+          <div class="news-item">
+            <div class="news-head">
+              <div class="news-title">${n.title}</div>
+              <button onclick="toggleSave('${n.title.replace(/'/g, "\\'")}')" style="padding:2px 6px;font-size:11px;">${isSaved ? '★' : '☆'}</button>
+            </div>
+            <div class="tags">
+              <span class="tag">${n.category}</span>
+              ${hits.map(h => `<span class="tag stock">📈 ${h}</span>`).join('')}
+            </div>
+            <div class="news-body">${text}</div>
+            <div class="news-meta"><span>出典: ${n.source || '報道各社'}</span></div>
+          </div>`;
+      }).join('');
+    }
+
+    async function load() {
+      try {
+        const res = await fetch('./data.json?t=' + Date.now());
+        if (!res.ok) throw new Error('no data');
+        state.data = await res.json();
+        document.getElementById('updatedAt').textContent = '最終更新: ' + state.data.updated_at;
+        document.getElementById('actionsList').innerHTML = (state.data.actions || []).map(a => `<li>• ${a}</li>`).join('');
+        const b = state.data.battery;
+        const cls = b.level === 'good' ? 'b-good' : b.level === 'warn' ? 'b-warn' : 'b-bad';
+        document.getElementById('batteryVerdict').innerHTML = `<span class="battery-badge ${cls}">${b.verdict}</span>`;
+        document.getElementById('batteryTip').textContent = b.tip;
+        document.getElementById('weatherGrid').innerHTML = (state.data.weather || []).map(w => `
+          <div class="w-day">
+            <div><strong>${w.label}</strong></div>
+            <div style="font-size:16px;margin:2px 0;">${w.icon}</div>
+            <div>${w.max}°/${w.min}°</div>
+            <div style="color:var(--muted);font-size:11px;">☔${w.pop}%</div>
+          </div>`).join('');
+        updateSim();
+        renderNews();
+      } catch (e) {
+        document.getElementById('updatedAt').textContent = '初回自動更新待ち';
+        document.getElementById('actionsList').innerHTML = '<li>ステップ5でGitHub Actionsを手動実行すると、ここに最新データが表示されます。</li>';
+      }
+    }
+    load();
+  </script>
+</body>
+</html>
