@@ -93,7 +93,7 @@ Google検索を使い、直近24時間以内の最新ニュースを収集して
 ※newsは合計5〜6件作成してください。
 """
     response = client.models.generate_content(
-        model="gemini-2.5-flash",
+        model="gemini-3.5-flash-lite",
         contents=prompt,
         config=types.GenerateContentConfig(
             tools=[{"google_search": {}}],
