@@ -1,9 +1,10 @@
 import os
 import json
 import datetime
+import urllib.parse
+import xml.etree.ElementTree as ET
 import requests
 from google import genai
-from google.genai import types
 
 JST = datetime.timezone(datetime.timedelta(hours=9))
 NOW = datetime.datetime.now(JST)
@@ -36,7 +37,6 @@ def get_weather_kudamatsu():
             "sun_hours": round((r["sunshine_duration"][i] or 0) / 3600, 1)
         })
 
-    # 明日の天気から今夜の蓄電池充電を判定
     tmr = weather_list[1]
     if tmr["pop"] <= 20 and tmr["sun_hours"] >= 5.0:
         battery = {
@@ -61,53 +61,83 @@ def get_weather_kudamatsu():
         }
     return weather_list, battery
 
-def get_news_with_gemini(battery_verdict):
-    client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
-    prompt = f"""
-現在日時: {NOW.strftime('%Y年%m月%d日 %H:%M')} (日本時間)
-Google検索を使い、直近24時間以内の最新ニュースを収集して、以下の厳密なJSON形式のみを出力してください（マークダウンの```jsonなどは付けず、純粋なJSONのみ）。
+def fetch_rss_news():
+    queries = [
+        ("日本株", "日本株 OR 日経平均"),
+        ("AI・テック", "AI テクノロジー"),
+        ("地元", "山口県 OR 下松市"),
+        ("国際・他", "主要ニュース")
+    ]
+    raw_items = []
+    for cat, q in queries:
+        url = f"https://news.google.com/rss/search?q={urllib.parse.quote(q)}&hl=ja&gl=JP&ceid=JP:ja"
+        try:
+            res = requests.get(url, timeout=10)
+            root = ET.fromstring(res.content)
+            for item in root.findall(".//item")[:2]:
+                title = item.findtext("title", "")
+                source = item.findtext("source", "Googleニュース")
+                clean_title = title.rsplit(" - ", 1)[0]
+                raw_items.append({"category": cat, "title": clean_title, "source": source})
+        except Exception:
+            pass
+    return raw_items[:6]
 
-【優先分野】
-1. 日本株・為替（日経平均、米国株、ドル円など）
-2. AI・テクノロジー
-3. 山口県（特に下松市・周南エリア）の地元ニュース
-4. その他重要な国内・国際ニュース
+def summarize_with_gemini(raw_items, battery_verdict):
+    try:
+        client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
+        news_text = "\n".join([f"- [{n['category']}] {n['title']} (出典: {n['source']})" for n in raw_items])
+        prompt = f"""
+以下の最新ニュース見出しをもとに、厳密なJSONのみを出力してください（```json等の記号は不要）。
 
-【出力JSONスキーマ】
+【ニュース一覧】
+{news_text}
+
+【出力JSON形式】
 {{
   "actions": [
-    "蓄電池アドバイス（{battery_verdict}）を踏まえた今日の行動1",
-    "相場やニュースを踏まえた今日の行動2",
-    "天気や地元情報を踏まえた今日の行動3"
+    "蓄電池（{battery_verdict}）を踏まえた行動1",
+    "ニュースを踏まえた行動2",
+    "天気や生活の行動3"
   ],
   "news": [
     {{
-      "category": "日本株" または "AI・テック" または "地元" または "国際・他",
-      "title": "35文字以内の簡潔な見出し",
-      "business": "ビジネスパーソン向けの要点（2〜3文）",
-      "simple": "中学生でもわかる噛み砕いた解説（2〜3文）",
-      "source": "参照元のメディア名"
+      "category": "元のカテゴリ",
+      "title": "35文字以内の見出し",
+      "business": "ビジネス向けの要点（2文）",
+      "simple": "中学生でもわかる噛み砕いた解説（2文）",
+      "source": "出典名"
     }}
   ]
 }}
-※newsは合計5〜6件作成してください。
 """
-    response = client.models.generate_content(
-        model="gemini-3.5-flash-lite",
-        contents=prompt,
-        config=types.GenerateContentConfig(
-            tools=[{"google_search": {}}],
-            temperature=0.2
+        response = client.models.generate_content(
+            model="gemini-3.5-flash-lite",
+            contents=prompt
         )
-    )
-    text = response.text.strip()
-    if text.startswith("```"):
-        text = text.split("\n", 1)[1].rsplit("```", 1)[0].strip()
-    return json.loads(text)
+        text = response.text.strip()
+        if text.startswith("```"):
+            text = text.split("\n", 1)[1].rsplit("```", 1)[0].strip()
+        return json.loads(text)
+    except Exception as e:
+        print(f"Gemini skipped due to error: {e}")
+        return {
+            "actions": [battery_verdict, "最新ニュースの見出しを確認しましょう（AI要約は上限のため待機中）"],
+            "news": [
+                {
+                    "category": n["category"],
+                    "title": n["title"],
+                    "business": "※現在AI要約の利用上限のため、見出しのみ表示しています。",
+                    "simple": "※現在AI要約の利用上限のため、見出しのみ表示しています。",
+                    "source": n["source"]
+                } for n in raw_items
+            ]
+        }
 
 def main():
     weather, battery = get_weather_kudamatsu()
-    ai_data = get_news_with_gemini(battery["verdict"])
+    raw_items = fetch_rss_news()
+    ai_data = summarize_with_gemini(raw_items, battery["verdict"])
     output = {
         "updated_at": NOW.strftime("%Y/%m/%d %H:%M"),
         "weather": weather,
