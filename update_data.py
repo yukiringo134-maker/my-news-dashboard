@@ -1,4 +1,5 @@
 import os
+import time
 import json
 import datetime
 import urllib.parse
@@ -16,7 +17,29 @@ def get_weather_kudamatsu():
         "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunshine_duration"
         "&timezone=Asia%2FTokyo&forecast_days=3"
     )
-    r = requests.get(url, timeout=15).json()["daily"]
+    r = None
+    for attempt in range(3):
+        try:
+            res = requests.get(url, timeout=15).json()
+            if "daily" in res:
+                r = res["daily"]
+                break
+        except Exception:
+            pass
+        time.sleep(5)
+
+    if r is None:
+        if os.path.exists("data.json"):
+            with open("data.json", "r", encoding="utf-8") as f:
+                old = json.load(f)
+            return old.get("weather", []), old.get("battery", {})
+        return [], {
+            "level": "warn",
+            "verdict": "天気データ取得待ち",
+            "target_soc": 50,
+            "tip": "次回の自動更新をお待ちください。"
+        }
+
     labels = ["今日", "明日", "明後日"]
     weather_list = []
 
